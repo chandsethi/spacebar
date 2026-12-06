@@ -1,8 +1,8 @@
-name: Build Mac app
+name: Check Mac app builds
 
+# Builds the Mac app for every pull request, so a change that breaks the app
+# shows up before it is merged. Releases are built by release.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 

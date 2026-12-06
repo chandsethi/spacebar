@@ -1,0 +1,67 @@
+name: Release Mac app
+
+# Runs when you publish a release on GitHub (Releases > Draft a new release).
+# Builds the Mac app and attaches it to that release as Spacebar.dmg, so
+# https://github.com/<owner>/<repo>/releases/latest/download/Spacebar.dmg
+# always downloads the newest version.
+#
+# Signing and notarization are optional. Without the secrets below, the app is
+# ad-hoc signed and macOS asks people to allow it once in Privacy & Security.
+# With them, it is signed with your Developer ID and notarized by Apple, so it
+# opens with no warning. Repository secrets (Settings > Secrets and variables > Actions):
+#   APPLE_CERTIFICATE           base64 of your "Developer ID Application" .p12
+#   APPLE_CERTIFICATE_PASSWORD  the password you gave that .p12
+#   APPLE_SIGNING_IDENTITY      e.g. "Developer ID Application: Your Name (TEAMID)"
+#   APPLE_ID                    your Apple Account email
+#   APPLE_PASSWORD              an app-specific password for that account
+#   APPLE_TEAM_ID               your 10-character Team ID
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: npm ci
+      - name: Build
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # Leave unset whatever secret is missing, so an unsigned build stays ad-hoc signed.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -z "${!v}" ] && unset "$v"
+          done
+          VERSION="${TAG#v}"
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            CONFIG=$(jq -n --arg v "$VERSION" '{version: $v}')
+          else
+            echo "Tag $TAG is not like v1.2.3, so the app keeps the version in tauri.conf.json"
+            CONFIG='{}'
+          fi
+          if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            CONFIG=$(echo "$CONFIG" | jq --arg id "$APPLE_SIGNING_IDENTITY" '.bundle.macOS.signingIdentity = $id')
+          fi
+          npx tauri build --target universal-apple-darwin --config "$CONFIG"
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg Spacebar.dmg
+      - name: Attach Spacebar.dmg to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" Spacebar.dmg --clobber

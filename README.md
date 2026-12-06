@@ -4,15 +4,19 @@ A calm, keyboard-first work planner for product managers. One HTML file. No serv
 
 ## Use it
 
-**Mac app (recommended).** Open the latest successful [Build Mac app](../../actions/workflows/mac-app.yml) run, download **Spacebar-mac** under Artifacts, unzip it, open the `.dmg` and drag Spacebar to Applications. Your workspace is saved to `Documents/Spacebar/spacebar.json`, not in a browser, so it is always the same data, and Claude can edit that file directly.
+### [Download for Mac](../../releases/latest/download/Spacebar.dmg)
 
-The app is not signed with an Apple developer account, so the first time you open it macOS says it cannot verify it. Click Done, then open System Settings, Privacy & Security, and click **Open Anyway** next to Spacebar. You only do this once.
+1. Open `Spacebar.dmg` and drag Spacebar into Applications.
+2. Open Spacebar. The first time, macOS says it cannot verify the app: click **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
+3. Click **Allow** when Spacebar asks to use your Documents folder.
 
-**Just the HTML file.** Download `index.html` and open it in any browser. It saves in that browser only.
+Your workspace is saved to `Documents/Spacebar/spacebar.json`, not in a browser, and Claude can edit that file directly.
+
+**No Mac?** Download `index.html` and open it in any browser. It saves in that browser only.
 
 It starts with a sample workspace (a rider-app PM at Uber); click **Start fresh** when you are ready for your own.
 
-**Moving from the browser to the app:** in the browser you have been using, open Settings, **Data and Claude**, **Export**. Then in the app, open the same place and choose **Import**.
+**Moving from the browser to the app:** in the browser, open Settings, **Data and Claude**, **Export**. Quit Spacebar, rename the exported file to `spacebar.json` and put it in `Documents/Spacebar`, replacing the one there, then open Spacebar again.
 
 ## How it is organised
 
@@ -51,6 +55,8 @@ With just the HTML file, a Chromium browser (Chrome, Edge, Arc) can link a JSON 
 ## Building the app
 
 `npm install`, then `npx tauri build`. The app is a thin [Tauri](https://tauri.app) window around the same `index.html`; the code that reads and writes the file is in `src-tauri/src/main.rs`.
+
+**Releasing:** on GitHub, go to Releases, **Draft a new release**, create a tag like `v0.1.0`, and click **Publish release**. A workflow builds the Mac app and attaches it to the release as `Spacebar.dmg`, which is what the Download for Mac link above points to. To remove the macOS warning, add the signing secrets listed at the top of `.github/workflows/release.yml`.
 
 ## Credits
 
