@@ -1,3 +1,4 @@
 # Your workspace data, kept out of the repository
 spacebar.json
-.spacebar-*.tmp
+.spacebar*.tmp
+node_modules/

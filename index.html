@@ -3,9 +3,8 @@
   Spacebar: a local work planner for product managers. One HTML file, no server.
 
   WHERE DATA LIVES
-  - Started with spacebar.py (python3 spacebar.py, then http://localhost:4747):
-    in spacebar.json next to this file, and nowhere else. Every browser sees the
-    same workspace. The page writes every change to the file and reloads within
+  - In the Spacebar Mac app (src-tauri/): in Documents/Spacebar/spacebar.json,
+    and nowhere else. The page writes every change to the file and reloads within
     about 2 seconds when the file changes on disk.
   - Opened directly as a file: in this browser (localStorage key "spacebar.data.v1"),
     plus, in Chromium browsers, an optional linked JSON file
@@ -682,8 +681,8 @@ const planOpen = () => UI.plan !== 'min';
 const boardLive = () => !planOpen() || !UI.planBlur;
 
 function pushHist(snap) { if (!snap) return; hist.past.push(snap); if (hist.past.length > 100) hist.past.shift(); hist.future = []; }
-/* srv: the workspace file served by spacebar.py. When it is on, the file is the only store. */
-const srv = { on: false, state: 'off', name: '', path: '', mtime: null, writing: false, dirty: false, timer: null };
+/* srv: the workspace file kept by the Spacebar app (src-tauri). When it is on, the file is the only store. */
+const srv = { on: false, state: 'off', name: '', path: '', err: '', mtime: null, writing: false, dirty: false, timer: null };
 function touch() { S.updatedAt = new Date().toISOString(); persist(); }
 let warnedStorage = false;
 function persistLocal() { if (srv.on) return; if (!store.set(LS_DATA, JSON.stringify(S)) && !warnedStorage) { warnedStorage = true; toast('This browser is blocking storage, so changes will not survive a reload. Link a data file in Settings.'); } }
@@ -1635,16 +1634,16 @@ function openSettings(tab) {
     data: () => {
       let syncRows;
       if (srv.on) {
-        const st = srv.state === 'on' ? row(`Saving to ${esc(srv.name)}`, `${esc(srv.path)}. Every browser that opens Spacebar through spacebar.py uses this file, and Claude can edit it directly. Edits show up here within about 2 seconds.`)
+        const st = srv.state === 'on' ? row(`Saving to ${esc(srv.name)}`, `${esc(srv.path)}. Claude can edit this file directly, and edits show up here within about 2 seconds.`)
           : srv.state === 'bad' ? row(`${esc(srv.name)} has an error`, 'It is not valid workspace JSON, so saving is paused. Fix or replace the file and Spacebar picks it up again.')
-          : row('Cannot reach spacebar.py', 'Changes are not being saved. Start spacebar.py again and they catch up.', `<button class="btn pri" data-sa="srv-retry">Try again</button>`);
+          : row(`Could not save to ${esc(srv.name)}`, `${esc(srv.err)}. Spacebar keeps trying, and nothing is lost while this window stays open.`, `<button class="btn pri" data-sa="srv-retry">Try again</button>`);
         syncRows = st;
       }
       else if (!FS_OK) syncRows = row('Not available in this browser', 'Linking a file needs Chrome, Edge, Arc or another Chromium browser. Export and import still work.');
       else if (sync.state === 'on') syncRows = row(`Linked to ${esc(sync.name)}`, 'Changes go both ways', `<button class="btn" data-sa="unlink">Unlink</button>`);
       else if (sync.state === 'perm' || sync.state === 'error') syncRows = row(sync.state === 'perm' ? `${esc(sync.name)} needs your permission again` : `Could not reach ${esc(sync.name)}`, '', `<div class="btnrow"><button class="btn pri" data-sa="reconnect">Reconnect</button><button class="btn" data-sa="unlink">Unlink</button></div>`);
       else syncRows = row('No file linked', 'Create a new file, or link one Claude already wrote', `<div class="btnrow"><button class="btn pri" data-sa="link-new">Create data file</button><button class="btn" data-sa="link-open">Link existing</button></div>`);
-      return head('Data and Claude', srv.on ? `Everything saves to ${esc(srv.name)} as you go.` : 'Everything saves in this browser as you go. To keep it in one file that every browser shares, start Spacebar with spacebar.py.') +
+      return head('Data and Claude', srv.on ? `Everything saves to ${esc(srv.name)} as you go.` : 'Everything saves in this browser as you go. The Spacebar Mac app saves to a file instead.') +
         (srv.on ? `<div class="sgroup-h">Workspace file</div>` : `<div class="sgroup-h">Sync with a file<small>Link a JSON file so Claude can read and edit your workspace. This page writes every change to it and picks up edits to the file within about 2 seconds.</small></div>`) +
         `
         <div class="sgroup">${syncRows}</div>
@@ -1855,7 +1854,7 @@ async function bootSync() {
 function renderSync() {
   const b = $('#tb-warn'); if (!b) return;
   if (srv.on) {
-    if (srv.state === 'error') { b.hidden = false; b.textContent = 'Not saved'; b.dataset.tip = 'Cannot reach spacebar.py. Start it again and changes catch up.'; }
+    if (srv.state === 'error') { b.hidden = false; b.textContent = 'Not saved'; b.dataset.tip = 'Could not save to ' + srv.name + '. Spacebar keeps trying.'; }
     else if (srv.state === 'bad') { b.hidden = false; b.textContent = 'Fix ' + srv.name; b.dataset.tip = srv.name + ' is not valid workspace JSON, so saving is paused'; }
     else b.hidden = true;
     return;
@@ -1865,43 +1864,42 @@ function renderSync() {
   else b.hidden = true;
 }
 
-/* ================= Server file (spacebar.py): one file that every browser shares ================= */
-async function srvGet(p) { const r = await fetch(p, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+/* ================= Workspace file (Spacebar Mac app, src-tauri) ================= */
+const TAURI = window.__TAURI__ && window.__TAURI__.core;
+const srvCall = (cmd, args) => TAURI.invoke(cmd, args);
 function parseWorkspace(text) { try { return normalize(JSON.parse(text)); } catch (e) { return null; } }
 async function bootServer() {
-  if (!/^https?:$/.test(location.protocol)) return;
-  let r; try { r = await srvGet('/api/data'); } catch (e) { return; }
-  if (!r || r.app !== 'spacebar') return;
-  Object.assign(srv, { on: true, state: 'on', name: r.name || 'spacebar.json', path: r.path || '', mtime: r.mtime });
+  if (!TAURI) return;
+  let r; try { r = await srvCall('read_data'); } catch (e) { toast('Could not open the workspace file: ' + e, { ms: 8000 }); return; }
+  Object.assign(srv, { on: true, state: 'on', name: r.name || 'spacebar.json', path: r.path || '', mtime: r.mtime, err: '' });
   if (r.exists) {
     const d = parseWorkspace(r.data);
     if (d) S = d; else { srv.state = 'bad'; toast(`${srv.name} is not valid workspace JSON, so saving is paused until it is fixed.`, { ms: 8000 }); }
-  } else { srv.dirty = true; await srvWrite(); if (srv.state === 'on') toast('Created ' + srv.name + '. Your workspace saves there from now on.'); }
+  } else { srv.dirty = true; await srvWrite(); if (srv.state === 'on') toast('Your workspace saves to ' + srv.path); }
   setInterval(srvPoll, 1500);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) srvPoll(); });
+  window.addEventListener('focus', () => srvPoll());
   renderSync();
 }
 function scheduleServerWrite() { if (!srv.on) return; srv.dirty = true; clearTimeout(srv.timer); srv.timer = setTimeout(() => srvWrite(), 300); }
-function srvFail() { if (srv.state === 'error') return; srv.state = 'error'; renderSync(); toast('Cannot reach spacebar.py, so changes are not being saved. Start it again and they catch up.', { ms: 8000 }); }
-async function srvWrite(keepalive) {
+function srvFail(e) { srv.err = String(e || 'Unknown error'); if (srv.state === 'error') return; srv.state = 'error'; renderSync(); toast(`Could not save to ${srv.name}: ${srv.err}. Spacebar keeps trying.`, { ms: 8000 }); }
+async function srvWrite() {
   if (!srv.on || srv.state === 'bad' || srv.writing) return;
   srv.writing = true; srv.dirty = false; clearTimeout(srv.timer);
   let conflict = false;
   try {
-    const h = { 'Content-Type': 'application/json', 'X-Spacebar': '1' }; if (srv.mtime) h['X-Base-Mtime'] = srv.mtime;
-    const r = await fetch('/api/data', { method: 'PUT', headers: h, body: serialize(), keepalive: !!keepalive });
-    if (r.status === 409) conflict = true;
-    else if (!r.ok) throw new Error('HTTP ' + r.status);
-    else { srv.mtime = (await r.json()).mtime; if (srv.state !== 'on') { srv.state = 'on'; renderSync(); } }
-  } catch (e) { srv.dirty = true; srvFail(); }
+    const r = await srvCall('write_data', { body: serialize(), base: srv.mtime || null });
+    if (!r.ok) conflict = true;
+    else { srv.mtime = r.mtime; if (srv.state !== 'on') { srv.state = 'on'; renderSync(); } }
+  } catch (e) { srv.dirty = true; srvFail(e); }
   finally { srv.writing = false; }
   if (conflict) { await srvConflict(); return; }
   if (srv.dirty && srv.state === 'on') scheduleServerWrite();
 }
-/* The file changed elsewhere (another browser, Claude) after this page last read it: show the file, keep ours one Undo away. */
+/* The file changed elsewhere (Claude, an editor) after this page last read it: show the file, keep ours one Undo away. */
 async function srvConflict() {
-  try { srvTake(await srvGet('/api/data'), `${srv.name} changed somewhere else, so this shows the newer version. Undo to keep yours.`); }
-  catch (e) { srv.dirty = true; srvFail(); }
+  try { srvTake(await srvCall('read_data'), `${srv.name} changed somewhere else, so this shows the newer version. Undo to keep yours.`); }
+  catch (e) { srv.dirty = true; srvFail(e); }
 }
 function srvTake(r, conflictMsg) {
   if (!conflictMsg && srv.state !== 'bad' && (srv.dirty || srv.writing)) return;
@@ -1916,20 +1914,18 @@ function srvTake(r, conflictMsg) {
   applyExternal(d, conflictMsg);
 }
 async function srvPoll() {
-  if (!srv.on || srv.writing || document.hidden) return;
+  if (!srv.on || srv.writing) return;
   if (srv.dirty && srv.state !== 'bad') { await srvWrite(); return; }
   try {
-    const m = await srvGet('/api/meta');
-    if (srv.state === 'error') { srv.state = 'on'; renderSync(); }
+    const m = await srvCall('meta');
     if (m.mtime === srv.mtime) return;
-    srvTake(await srvGet('/api/data'));
-  } catch (e) { srvFail(); }
+    srvTake(await srvCall('read_data'));
+  } catch (e) { /* reading failed; the next poll tries again */ }
 }
-window.addEventListener('beforeunload', e => {
+window.addEventListener('beforeunload', () => {
   if (!srv.on) return;
   if (notesTimer) { clearTimeout(notesTimer); notesTimer = null; touch(); }
-  if (srv.dirty && !srv.writing && srv.state === 'on' && new Blob([serialize()]).size < 60000) { srvWrite(true); return; }
-  if (srv.dirty || srv.writing) { e.preventDefault(); e.returnValue = ''; }
+  if (srv.dirty && !srv.writing) srvWrite();
 });
 
 /* ================= Drag and drop (SortableJS) ================= */

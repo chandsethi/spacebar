@@ -4,20 +4,15 @@ A calm, keyboard-first work planner for product managers. One HTML file. No serv
 
 ## Use it
 
-Download or clone this folder, then start Spacebar:
+**Mac app (recommended).** Open the latest successful [Build Mac app](../../actions/workflows/mac-app.yml) run, download **Spacebar-mac** under Artifacts, unzip it, open the `.dmg` and drag Spacebar to Applications. Your workspace is saved to `Documents/Spacebar/spacebar.json`, not in a browser, so it is always the same data, and Claude can edit that file directly.
 
-- **Mac:** double-click `Spacebar.command`.
-- **Anywhere:** run `python3 spacebar.py` in this folder.
+The app is not signed with an Apple developer account, so the first time you open it macOS says it cannot verify it. Click Done, then open System Settings, Privacy & Security, and click **Open Anyway** next to Spacebar. You only do this once.
 
-It opens `http://localhost:4747` in your browser and saves your workspace to `spacebar.json` next to `index.html`. Every browser you open that address in shows the same workspace, because the data lives in that file, not in the browser. Keep the window that started it open while you work; close it (or press Ctrl+C) to stop.
-
-Options: `python3 spacebar.py --data ~/somewhere/work.json` to keep the file elsewhere, `--port 5000` for another port. Only Python 3 is needed, nothing to install, and it only listens on your own computer.
+**Just the HTML file.** Download `index.html` and open it in any browser. It saves in that browser only.
 
 It starts with a sample workspace (a rider-app PM at Uber); click **Start fresh** when you are ready for your own.
 
-You can also open `index.html` directly without `spacebar.py`. Then your workspace saves in that one browser only.
-
-**Moving from browser storage:** if you have been opening `index.html` directly, open it the old way once, go to Settings, **Data and Claude**, **Export**, then start `spacebar.py` and use **Import** on that export.
+**Moving from the browser to the app:** in the browser you have been using, open Settings, **Data and Claude**, **Export**. Then in the app, open the same place and choose **Import**.
 
 ## How it is organised
 
@@ -49,9 +44,13 @@ Stages, modes, limits and the cycle length are all editable in Settings.
 
 ## Editing with Claude
 
-When you start Spacebar with `spacebar.py`, `spacebar.json` is your workspace. Claude (or any script) can read and edit it directly, and the open page picks up the change within about 2 seconds. The file explains its own format. If two browsers, or a browser and Claude, change it at the same moment, the page shows the newer version and lets you undo to keep yours. If the file stops being valid JSON, Spacebar pauses saving until it is fixed rather than overwrite it.
+In the Mac app, `Documents/Spacebar/spacebar.json` is your workspace. Claude (or any script) can read and edit it, and the app picks up the change within about 2 seconds. The file explains its own format. If the app and Claude change it at the same moment, the app shows the newer version and lets you undo to keep yours. If the file stops being valid JSON, Spacebar pauses saving until it is fixed rather than overwrite it.
 
-Opened directly instead, a Chromium browser (Chrome, Edge, Arc) can still link a JSON file in Settings under **Data and Claude**. In any browser you can use **Copy JSON** and **Paste JSON** to hand your workspace to Claude in a chat and load back what it returns.
+With just the HTML file, a Chromium browser (Chrome, Edge, Arc) can link a JSON file in Settings under **Data and Claude**. In any browser you can use **Copy JSON** and **Paste JSON** to hand your workspace to Claude in a chat and load back what it returns.
+
+## Building the app
+
+`npm install`, then `npx tauri build`. The app is a thin [Tauri](https://tauri.app) window around the same `index.html`; the code that reads and writes the file is in `src-tauri/src/main.rs`.
 
 ## Credits
 
